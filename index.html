@@ -5,6 +5,44 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>모바일 날씨 앱</title>
     <link rel="stylesheet" href="css/style.css">
+    <link rel="icon" href="data:,">
+    <style>
+        .search-wrapper {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .related-cities {
+            display: none;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 10px 12px;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.16);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.24);
+        }
+        .related-cities.open {
+            display: flex;
+        }
+        .related-city-chip {
+            padding: 6px 12px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.26);
+            background: rgba(255, 255, 255, 0.18);
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+        .related-city-chip:hover {
+            background: rgba(255, 255, 255, 0.92);
+            color: #0f172a;
+        }
+    </style>
 </head>
 <body>
     <div class="app-container" id="appShell" data-theme="vivid" data-weather="clear">
@@ -16,15 +54,18 @@
                 <button class="pill-btn active" id="refreshBtn" type="button">새로고침</button>
             </header>
 
-            <form class="search-bar" id="citySearchForm">
-                <input
-                    type="text"
-                    id="citySearchInput"
-                    placeholder="지역 검색 (예: 서울, 부산, 인천, 수원, 도쿄)"
-                    autocomplete="off"
-                >
-                <button class="icon-btn" id="citySearchBtn" type="submit">검색</button>
-            </form>
+            <div class="search-wrapper">
+                <form class="search-bar" id="citySearchForm">
+                    <input
+                        type="text"
+                        id="citySearchInput"
+                        placeholder="지역 검색 (예: 서울, 부산, 인천, 수원, 도쿄)"
+                        autocomplete="off"
+                    >
+                    <button class="icon-btn" id="citySearchBtn" type="submit">검색</button>
+                </form>
+                <div class="related-cities" id="relatedCities" aria-label="관련 검색 지역"></div>
+            </div>
 
             <section class="current-hero">
                 <h1 class="city-title" id="cityTitle">현재 위치</h1>
@@ -81,7 +122,7 @@
     </div>
 
     <script>
-        const STORMGLASS_API_KEY = "1ea08b36-e9fc-11f1-9583-0242ac120004-1ea08bb8-e9fc-11f1-9583-0242ac120004";
+        const STORMGLASS_API_KEY = "";
         const STORMGLASS_URL = "https://api.stormglass.io/v2/weather/point";
         const REQUEST_PARAMS = [
             "airTemperature",
@@ -96,7 +137,43 @@
         const CACHE_TTL_MS = 60 * 60 * 1000;
         const INCHEON_FALLBACK = { lat: 37.4563, lng: 126.7052, label: "인천", source: "fallback-incheon" };
 
+        const PRESET_CITIES = [
+            { name: "서울", lat: 37.5665, lng: 126.9780 },
+            { name: "인천", lat: 37.4563, lng: 126.7052 },
+            { name: "부산", lat: 35.1796, lng: 129.0756 },
+            { name: "대구", lat: 35.8714, lng: 128.6014 },
+            { name: "대전", lat: 36.3504, lng: 127.3845 },
+            { name: "광주", lat: 35.1595, lng: 126.8526 },
+            { name: "울산", lat: 35.5384, lng: 129.3114 },
+            { name: "수원", lat: 37.2636, lng: 127.0286 },
+            { name: "성남", lat: 37.4201, lng: 127.1262 },
+            { name: "고양", lat: 37.6584, lng: 126.8320 },
+            { name: "용인", lat: 37.2411, lng: 127.1776 },
+            { name: "청주", lat: 36.6424, lng: 127.4890 },
+            { name: "전주", lat: 35.8242, lng: 127.1480 },
+            { name: "포항", lat: 36.0190, lng: 129.3435 },
+            { name: "창원", lat: 35.2281, lng: 128.6811 },
+            { name: "강릉", lat: 37.7519, lng: 128.8761 },
+            { name: "춘천", lat: 37.8813, lng: 127.7298 },
+            { name: "제주", lat: 33.4996, lng: 126.5312 },
+            { name: "도쿄", lat: 35.6762, lng: 139.6503 },
+            { name: "오사카", lat: 34.6937, lng: 135.5023 },
+            { name: "후쿠오카", lat: 33.5902, lng: 130.4017 },
+            { name: "방콕", lat: 13.7563, lng: 100.5018 },
+            { name: "싱가포르", lat: 1.3521, lng: 103.8198 },
+            { name: "뉴욕", lat: 40.7128, lng: -74.0060 },
+            { name: "런던", lat: 51.5072, lng: -0.1276 },
+            { name: "파리", lat: 48.8566, lng: 2.3522 }
+        ];
+
         let activeCoords = { ...INCHEON_FALLBACK };
+
+        function toLocalDateKey(dt) {
+            const y = dt.getFullYear();
+            const m = String(dt.getMonth() + 1).padStart(2, "0");
+            const d = String(dt.getDate()).padStart(2, "0");
+            return `${y}-${m}-${d}`;
+        }
 
         function getMetricValue(series) {
             if (!series) return null;
@@ -151,7 +228,7 @@
                         source: "geolocation"
                     }),
                     (err) => reject(new Error(`위치 조회 실패: ${err.message}`)),
-                    { enableHighAccuracy: false, timeout: 5000, maximumAge: 600000 }
+                    { enableHighAccuracy: false, timeout: 4000, maximumAge: 600000 }
                 );
             });
         }
@@ -164,20 +241,87 @@
             }
         }
 
-        async function resolveCityCoordsBySearch(query) {
+        function findPresetCandidates(query) {
             const trimmed = String(query || "").trim();
-            if (!trimmed) return null;
-            const geoUrl = new URL("https://geocoding-api.open-meteo.com/v1/search");
-            geoUrl.searchParams.set("name", trimmed);
-            geoUrl.searchParams.set("count", "1");
-            geoUrl.searchParams.set("language", "ko");
-            geoUrl.searchParams.set("format", "json");
-            const res = await fetch(geoUrl.toString());
-            if (!res.ok) throw new Error(`지역 검색 실패 (${res.status})`);
-            const data = await res.json();
-            const first = Array.isArray(data.results) ? data.results[0] : null;
-            if (!first) return null;
-            return { lat: first.latitude, lng: first.longitude, label: first.name || trimmed, source: "search" };
+            if (!trimmed) return PRESET_CITIES.slice(0, 6);
+            const lower = trimmed.toLowerCase();
+            return PRESET_CITIES.filter((c) => c.name.includes(trimmed) || c.name.toLowerCase().includes(lower));
+        }
+
+        async function searchCityCandidates(query) {
+            const trimmed = String(query || "").trim();
+            if (!trimmed) return PRESET_CITIES.slice(0, 6);
+
+            const localMatches = findPresetCandidates(trimmed).map((c) => ({
+                lat: c.lat,
+                lng: c.lng,
+                label: c.name,
+                source: "preset"
+            }));
+
+            try {
+                const geoUrl = new URL("https://geocoding-api.open-meteo.com/v1/search");
+                geoUrl.searchParams.set("name", trimmed);
+                geoUrl.searchParams.set("count", "6");
+                geoUrl.searchParams.set("language", "ko");
+                geoUrl.searchParams.set("format", "json");
+                const res = await fetch(geoUrl.toString());
+                if (res.ok) {
+                    const data = await res.json();
+                    const apiList = Array.isArray(data.results) ? data.results : [];
+                    apiList.forEach((item) => {
+                        const label = item.name || trimmed;
+                        const exists = localMatches.some(
+                            (m) => m.label === label || (Math.abs(m.lat - item.latitude) < 0.05 && Math.abs(m.lng - item.longitude) < 0.05)
+                        );
+                        if (!exists) {
+                            localMatches.push({
+                                lat: item.latitude,
+                                lng: item.longitude,
+                                label,
+                                subLabel: item.admin1 || item.country || "",
+                                source: "search"
+                            });
+                        }
+                    });
+                }
+            } catch (_) {}
+
+            return localMatches.slice(0, 6);
+        }
+
+        async function resolveCityCoordsBySearch(query) {
+            const candidates = await searchCityCandidates(query);
+            return candidates[0] || null;
+        }
+
+        function renderRelatedCities(candidates) {
+            const box = document.getElementById("relatedCities");
+            const input = document.getElementById("citySearchInput");
+            if (!box) return;
+
+            if (!Array.isArray(candidates) || candidates.length === 0) {
+                box.classList.remove("open");
+                box.innerHTML = "";
+                return;
+            }
+
+            box.innerHTML = "";
+            candidates.forEach((city) => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "related-city-chip";
+                btn.textContent = city.subLabel ? `${city.label} (${city.subLabel})` : city.label;
+                btn.addEventListener("click", async () => {
+                    if (input) input.value = city.label;
+                    box.classList.remove("open");
+                    const weatherLabel = document.getElementById("weatherLabel");
+                    if (weatherLabel) weatherLabel.textContent = `"${city.label}" 날씨 불러오는 중...`;
+                    renderWeatherUI(await fetchStormglass(false, city));
+                });
+                box.appendChild(btn);
+            });
+            box.classList.add("open");
         }
 
         function normalizeHourItem(rawHour) {
@@ -332,45 +476,99 @@
             });
         }
 
+        async function fetchOpenMeteoFallbackHours(coords) {
+            const weatherUrl = new URL("https://api.open-meteo.com/v1/forecast");
+            weatherUrl.searchParams.set("latitude", coords.lat);
+            weatherUrl.searchParams.set("longitude", coords.lng);
+            weatherUrl.searchParams.set(
+                "hourly",
+                "temperature_2m,relative_humidity_2m,precipitation,pressure_msl,snowfall,visibility"
+            );
+            weatherUrl.searchParams.set("forecast_days", "10");
+            weatherUrl.searchParams.set("timezone", "auto");
+
+            const marineUrl = new URL("https://marine-api.open-meteo.com/v1/marine");
+            marineUrl.searchParams.set("latitude", coords.lat);
+            marineUrl.searchParams.set("longitude", coords.lng);
+            marineUrl.searchParams.set("hourly", "wave_height");
+            marineUrl.searchParams.set("forecast_days", "10");
+            marineUrl.searchParams.set("timezone", "auto");
+
+            const [wRes, mRes] = await Promise.all([
+                fetch(weatherUrl.toString()),
+                fetch(marineUrl.toString()).catch(() => null)
+            ]);
+            if (!wRes.ok) return null;
+
+            const wData = await wRes.json();
+            const mData = mRes && mRes.ok ? await mRes.json().catch(() => null) : null;
+
+            const times = wData?.hourly?.time || [];
+            const temps = wData?.hourly?.temperature_2m || [];
+            const hums = wData?.hourly?.relative_humidity_2m || [];
+            const precips = wData?.hourly?.precipitation || [];
+            const pressures = wData?.hourly?.pressure_msl || [];
+            const snowfalls = wData?.hourly?.snowfall || [];
+            const visibilities = wData?.hourly?.visibility || [];
+            const waves = mData?.hourly?.wave_height || [];
+
+            return {
+                hours: times.map((t, idx) => ({
+                    time: t,
+                    airTemperature: typeof temps[idx] === "number" ? [{ source: "sg", value: temps[idx] }] : [],
+                    humidity: typeof hums[idx] === "number" ? [{ source: "sg", value: hums[idx] }] : [],
+                    precipitation: typeof precips[idx] === "number" ? [{ source: "sg", value: precips[idx] }] : [],
+                    pressure: typeof pressures[idx] === "number" ? [{ source: "sg", value: pressures[idx] }] : [],
+                    snow: typeof snowfalls[idx] === "number" ? [{ source: "sg", value: Number((snowfalls[idx] / 100).toFixed(3)) }] : [],
+                    visibility: typeof visibilities[idx] === "number" ? [{ source: "sg", value: Number((visibilities[idx] / 1000).toFixed(1)) }] : [],
+                    waveHeight: typeof waves[idx] === "number" ? [{ source: "sg", value: waves[idx] }] : []
+                }))
+            };
+        }
+
         async function fetchStormglass(forceRefresh = false, overrideCoords = null) {
             const coords = overrideCoords || (forceRefresh ? activeCoords : await getCoordsWithFallback());
             activeCoords = coords;
             const cacheKey = `stormglass_${coords.lat.toFixed(3)}_${coords.lng.toFixed(3)}`;
             let parsedData = !forceRefresh ? readCache(cacheKey, false) : null;
 
-            if (!parsedData) {
-                const now = Date.now();
-                const url = new URL(STORMGLASS_URL);
-                url.searchParams.set("lat", coords.lat);
-                url.searchParams.set("lng", coords.lng);
-                url.searchParams.set("params", REQUEST_PARAMS);
-                url.searchParams.set("start", new Date(now - 3600 * 1000).toISOString());
-                url.searchParams.set("end", new Date(now + 10 * 24 * 3600 * 1000).toISOString());
-
-                const response = await fetch(url.toString(), {
-                    method: "GET",
-                    headers: { Authorization: STORMGLASS_API_KEY }
-                });
-                const rawText = await response.text();
+            if (!parsedData && STORMGLASS_API_KEY) {
                 try {
-                    parsedData = JSON.parse(rawText);
-                } catch (_) {
-                    parsedData = rawText;
-                }
+                    const now = Date.now();
+                    const url = new URL(STORMGLASS_URL);
+                    url.searchParams.set("lat", coords.lat);
+                    url.searchParams.set("lng", coords.lng);
+                    url.searchParams.set("params", REQUEST_PARAMS);
+                    url.searchParams.set("start", new Date(now - 3600 * 1000).toISOString());
+                    url.searchParams.set("end", new Date(now + 10 * 24 * 3600 * 1000).toISOString());
 
-                if (!response.ok) {
-                    const fallbackCache = readCache(cacheKey, true);
-                    if (fallbackCache && Array.isArray(fallbackCache.hours)) {
-                        parsedData = fallbackCache;
-                    } else {
-                        return { errorStatus: response.status, coords };
+                    const response = await fetch(url.toString(), {
+                        method: "GET",
+                        headers: { Authorization: STORMGLASS_API_KEY }
+                    });
+                    if (response.ok) {
+                        const candidate = await response.json();
+                        if (candidate && Array.isArray(candidate.hours) && candidate.hours.length > 0) {
+                            parsedData = candidate;
+                            writeCache(cacheKey, parsedData);
+                        }
                     }
-                } else {
+                } catch (_) {}
+            }
+
+            if (!parsedData) {
+                parsedData = await fetchOpenMeteoFallbackHours(coords);
+                if (parsedData && Array.isArray(parsedData.hours) && parsedData.hours.length > 0) {
                     writeCache(cacheKey, parsedData);
+                } else {
+                    parsedData = readCache(cacheKey, true);
                 }
             }
 
-            if (!parsedData || !Array.isArray(parsedData.hours)) return null;
+            if (!parsedData || !Array.isArray(parsedData.hours) || parsedData.hours.length === 0) {
+                return null;
+            }
+
             const now = Date.now();
             const normalizedHours = parsedData.hours.map(normalizeHourItem);
             const currentHour = normalizedHours.reduce((best, item) => {
@@ -399,18 +597,6 @@
             if (!result) return;
             const locBadge = document.getElementById("locBadge");
             if (locBadge) locBadge.textContent = "WEATHER";
-
-            if (result.errorStatus) {
-                const cityTitle = document.getElementById("cityTitle");
-                const weatherLabel = document.getElementById("weatherLabel");
-                if (cityTitle && result.coords?.label) cityTitle.textContent = result.coords.label;
-                if (weatherLabel) {
-                    weatherLabel.textContent = result.errorStatus === 402
-                        ? "⚠️ Stormglass 일일 무료 호출 한도(402) 초과"
-                        : `⚠️ Stormglass 오류 (${result.errorStatus})`;
-                }
-                return;
-            }
 
             const { coords, current, hourly = [] } = result;
             const state = detectWeatherState(current);
@@ -470,8 +656,8 @@
                 hourly.forEach((item) => {
                     const dt = new Date(item.time);
                     if (Number.isNaN(dt.getTime())) return;
-                    const key = dt.toISOString().slice(0, 10);
-                    if (!dayMap.has(key)) dayMap.set(key, { dateObj: dt, temps: [] });
+                    const key = toLocalDateKey(dt);
+                    if (!dayMap.has(key)) dayMap.set(key, { dateObj: new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()), temps: [] });
                     if (typeof item.airTemperature === "number" && !Number.isNaN(item.airTemperature)) {
                         dayMap.get(key).temps.push(item.airTemperature);
                     }
@@ -482,8 +668,7 @@
                 const baseDate = entries.length ? new Date(entries[entries.length - 1].dateObj) : new Date();
                 let extraOffset = 1;
                 while (entries.length < 10) {
-                    const nextDate = new Date(baseDate);
-                    nextDate.setDate(baseDate.getDate() + extraOffset++);
+                    const nextDate = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + extraOffset++);
                     entries.push({ dateObj: nextDate, temps: entries[entries.length - 1]?.temps || [] });
                 }
 
@@ -518,13 +703,37 @@
             const refreshBtn = document.getElementById("refreshBtn");
             const searchForm = document.getElementById("citySearchForm");
             const searchInput = document.getElementById("citySearchInput");
+            const relatedBox = document.getElementById("relatedCities");
             const weatherLabel = document.getElementById("weatherLabel");
+            let searchTimer = null;
 
             if (refreshBtn) {
                 refreshBtn.addEventListener("click", async () => {
                     renderWeatherUI(await fetchStormglass(true, activeCoords));
                 });
             }
+
+            if (searchInput) {
+                searchInput.addEventListener("input", () => {
+                    clearTimeout(searchTimer);
+                    const q = searchInput.value.trim();
+                    searchTimer = setTimeout(async () => {
+                        const list = await searchCityCandidates(q);
+                        renderRelatedCities(list);
+                    }, 180);
+                });
+
+                searchInput.addEventListener("focus", async () => {
+                    const list = await searchCityCandidates(searchInput.value.trim());
+                    renderRelatedCities(list);
+                });
+            }
+
+            document.addEventListener("click", (e) => {
+                if (relatedBox && !e.target.closest(".search-wrapper")) {
+                    relatedBox.classList.remove("open");
+                }
+            });
 
             if (searchForm && searchInput) {
                 searchForm.addEventListener("submit", async (e) => {
@@ -533,7 +742,9 @@
                     if (!q) return;
                     if (weatherLabel) weatherLabel.textContent = `"${q}" 검색 중...`;
                     try {
-                        const found = await resolveCityCoordsBySearch(q);
+                        const candidates = await searchCityCandidates(q);
+                        renderRelatedCities(candidates);
+                        const found = candidates[0] || (await resolveCityCoordsBySearch(q));
                         if (!found) {
                             if (weatherLabel) weatherLabel.textContent = `"${q}" 지역을 찾을 수 없습니다`;
                             return;

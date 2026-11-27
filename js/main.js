@@ -222,11 +222,13 @@ async function fetchAndLogStormglassWeather(forceRefresh = false, overrideCoords
       url.searchParams.set("end", endIso);
 
       console.log("📡 API 요청 중...");
+      const headers = {};
+      if (STORMGLASS_API_KEY) {
+      headers.Authorization = STORMGLASS_API_KEY;
+      }
       const response = await fetch(url.toString(), {
-        method: "GET",
-        headers: {
-          Authorization: STORMGLASS_API_KEY
-        }
+      method: "GET",
+      headers
       });
 
       const rawText = await response.text();
