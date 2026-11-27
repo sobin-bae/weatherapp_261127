@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>모바일 날씨 앱</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="app-container" id="appShell" data-theme="vivid" data-weather="clear">
+        <div class="weather-fx-layer" id="fxLayer"></div>
+
+        <main class="ui-content">
+            <header class="top-toolbar">
+                <div class="loc-pill" id="locBadge">WEATHER</div>
+                <button class="pill-btn active" id="refreshBtn" type="button">새로고침</button>
+            </header>
+
+            <form class="search-bar" id="citySearchForm">
+                <input
+                    type="text"
+                    id="citySearchInput"
+                    placeholder="지역 검색 (예: 서울, 부산, 인천, 수원, 도쿄)"
+                    autocomplete="off"
+                >
+                <button class="icon-btn" id="citySearchBtn" type="submit">검색</button>
+            </form>
+
+            <section class="current-hero">
+                <h1 class="city-title" id="cityTitle">현재 위치</h1>
+                <p class="weather-status-text" id="weatherLabel">날씨 불러오는 중</p>
+                <div class="hero-temp" id="tempMain">--°</div>
+                <div class="temp-range-badge">
+                    <span>최고 <strong id="tempMax">--</strong>°</span>
+                    <span>|</span>
+                    <span>최저 <strong id="tempMin">--</strong>°</span>
+                </div>
+                <p class="sub-time-text" id="subMeta">기준시각: -</p>
+            </section>
+
+            <section class="glass-card">
+                <div class="card-header">상세 기상 정보</div>
+                <div class="metrics-grid">
+                    <div class="metric-box">
+                        <span class="metric-label">💧 습도</span>
+                        <span class="metric-value" id="valHumidity">-</span>
+                    </div>
+                    <div class="metric-box">
+                        <span class="metric-label">🌧️ 강수량</span>
+                        <span class="metric-value" id="valPrecip">-</span>
+                    </div>
+                    <div class="metric-box">
+                        <span class="metric-label">🧭 기압</span>
+                        <span class="metric-value" id="valPressure">-</span>
+                    </div>
+                    <div class="metric-box">
+                        <span class="metric-label">❄️ 적설량</span>
+                        <span class="metric-value" id="valSnow">-</span>
+                    </div>
+                    <div class="metric-box">
+                        <span class="metric-label">👁️ 가시거리</span>
+                        <span class="metric-value" id="valVisibility">-</span>
+                    </div>
+                    <div class="metric-box">
+                        <span class="metric-label">🌊 파도높이</span>
+                        <span class="metric-value" id="valWave">-</span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="glass-card">
+                <div class="card-header">시간대별 예보</div>
+                <div class="hourly-list" id="hourlyScroll"></div>
+            </section>
+
+            <section class="glass-card">
+                <div class="card-header">10일 예보</div>
+                <div class="daily-list" id="dailyList"></div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        const STORMGLASS_API_KEY = "1ea08b36-e9fc-11f1-9583-0242ac120004-1ea08bb8-e9fc-11f1-9583-0242ac120004";
+        const STORMGLASS_URL = "https://api.stormglass.io/v2/weather/point";
+        const REQUEST_PARAMS = [
+            "airTemperature",
+            "humidity",
+            "precipitation",
+            "pressure",
+            "snow",
+            "visibility",
+            "waveHeight"
+        ].join(",");
+        const SOURCE_PRIORITY = ["sg", "noaa", "icon", "smhi", "meto", "meteo", "dwd", "fmi"];
+        const CACHE_TTL_MS = 60 * 60 * 1000;
+        const INCHEON_FALLBACK = { lat: 37.4563, lng: 126.7052, label: "인천", source: "fallback-incheon" };
+
+        let activeCoords = { ...INCHEON_FALLBACK };
+
+        function getMetricValue(series) {
+            if (!series) return null;
+            if (Array.isArray(series)) {
+                for (const src of SOURCE_PRIORITY) {
+                    const hit = series.find((item) => item && item.source === src && typeof item.value === "number" && !Number.isNaN(item.value));
+                    if (hit) return hit.value;
+                }
+                const anyItem = series.find((item) => item && typeof item.value === "number" && !Number.isNaN(item.value));
+                return anyItem ? anyItem.value : null;
+            }
+            if (typeof series === "object") {
+                for (const src of SOURCE_PRIORITY) {
+                    if (typeof series[src] === "number" && !Number.isNaN(series[src])) return series[src];
+                }
+                for (const key of Object.keys(series)) {
+                    if (typeof series[key] === "number" && !Number.isNaN(series[key])) return series[key];
+                }
+            }
+            return null;
+        }
+
+        function resolveMetricWithHourlyFallback(currentHour, normalizedHours, fieldName) {
+            if (currentHour && typeof currentHour[fieldName] === "number") return currentHour[fieldName];
+            const baseTime = currentHour?.time ? new Date(currentHour.time).getTime() : Date.now();
+            let bestVal = null;
+            let bestDiff = Infinity;
+            for (const item of normalizedHours) {
+                const val = item?.[fieldName];
+                if (typeof val === "number" && !Number.isNaN(val)) {
+                    const diff = Math.abs(new Date(item.time).getTime() - baseTime);
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        bestVal = val;
+                    }
+                }
+            }
+            return bestVal;
+        }
+
+        function getCurrentLocationCoords() {
+            return new Promise((resolve, reject) => {
+                if (!("geolocation" in navigator)) {
+                    reject(new Error("이 브라우저는 위치 정보를 지원하지 않습니다."));
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => resolve({
+                        lat: pos.coords.latitude,
+                        lng: pos.coords.longitude,
+                        accuracy: pos.coords.accuracy,
+                        source: "geolocation"
+                    }),
+                    (err) => reject(new Error(`위치 조회 실패: ${err.message}`)),
+                    { enableHighAccuracy: false, timeout: 5000, maximumAge: 600000 }
+                );
+            });
+        }
+
+        async function getCoordsWithFallback() {
+            try {
+                return await getCurrentLocationCoords();
+            } catch (_) {
+                return { ...INCHEON_FALLBACK };
+            }
+        }
+
+        async function resolveCityCoordsBySearch(query) {
+            const trimmed = String(query || "").trim();
+            if (!trimmed) return null;
+            const geoUrl = new URL("https://geocoding-api.open-meteo.com/v1/search");
+            geoUrl.searchParams.set("name", trimmed);
+            geoUrl.searchParams.set("count", "1");
+            geoUrl.searchParams.set("language", "ko");
+            geoUrl.searchParams.set("format", "json");
+            const res = await fetch(geoUrl.toString());
+            if (!res.ok) throw new Error(`지역 검색 실패 (${res.status})`);
+            const data = await res.json();
+            const first = Array.isArray(data.results) ? data.results[0] : null;
+            if (!first) return null;
+            return { lat: first.latitude, lng: first.longitude, label: first.name || trimmed, source: "search" };
+        }
+
+        function normalizeHourItem(rawHour) {
+            return {
+                time: rawHour.time,
+                airTemperature: getMetricValue(rawHour.airTemperature),
+                humidity: getMetricValue(rawHour.humidity),
+                precipitation: getMetricValue(rawHour.precipitation),
+                pressure: getMetricValue(rawHour.pressure),
+                snow: getMetricValue(rawHour.snow),
+                visibility: getMetricValue(rawHour.visibility),
+                waveHeight: getMetricValue(rawHour.waveHeight)
+            };
+        }
+
+        function readCache(cacheKey, ignoreTtl = false) {
+            try {
+                const raw = localStorage.getItem(cacheKey);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (!ignoreTtl && Date.now() - parsed.savedAt > CACHE_TTL_MS) {
+                    localStorage.removeItem(cacheKey);
+                    return null;
+                }
+                return parsed.payload;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function writeCache(cacheKey, payload) {
+            try {
+                localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), payload }));
+            } catch (_) {}
+        }
+
+        function formatReadableTime(isoString) {
+            if (!isoString || isoString === "-") return "-";
+            const dt = new Date(isoString);
+            if (Number.isNaN(dt.getTime())) return isoString;
+            const h = dt.getHours();
+            const m = String(dt.getMinutes()).padStart(2, "0");
+            return `${h < 12 ? "오전" : "오후"} ${h % 12 === 0 ? 12 : h % 12}:${m}`;
+        }
+
+        function detectWeatherState(current) {
+            const hour = current?.time && current.time !== "-" ? new Date(current.time).getHours() : new Date().getHours();
+            const isNight = hour < 6 || hour >= 19;
+            if ((current?.snow ?? 0) > 0) return { code: "snow", label: "눈", icon: "❄️" };
+            if ((current?.precipitation ?? 0) >= 3) return { code: "rain", label: "비", icon: "🌧️" };
+            if ((current?.precipitation ?? 0) > 0) return { code: "drizzle", label: "이슬비", icon: "🌦️" };
+            if ((current?.visibility ?? 10) > 0 && (current?.visibility ?? 10) < 2) return { code: "fog", label: "안개", icon: "🌫️" };
+            if ((current?.humidity ?? 0) >= 85) return { code: "clouds", label: "흐림", icon: "☁️" };
+            if (isNight) return { code: "night", label: "맑은 밤", icon: "🌙" };
+            return { code: "clear", label: "맑음", icon: "☀️" };
+        }
+
+        function renderWeatherFx(code) {
+            const shell = document.getElementById("appShell");
+            const fxLayer = document.getElementById("fxLayer");
+            if (!shell || !fxLayer) return;
+            shell.setAttribute("data-weather", code);
+            fxLayer.innerHTML = "";
+            if (code === "clear") {
+                const glow = document.createElement("div");
+                glow.className = "sun-glow";
+                const rays = document.createElement("div");
+                rays.className = "sun-rays";
+                fxLayer.append(glow, rays);
+            } else if (code === "night") {
+                const moon = document.createElement("div");
+                moon.className = "moon-glow";
+                fxLayer.appendChild(moon);
+                for (let i = 0; i < 24; i++) {
+                    const star = document.createElement("span");
+                    star.className = "star";
+                    const sz = 1.5 + Math.random() * 2;
+                    star.style.width = `${sz}px`;
+                    star.style.height = `${sz}px`;
+                    star.style.top = `${Math.random() * 55}%`;
+                    star.style.left = `${Math.random() * 100}%`;
+                    star.style.setProperty("--dur", `${2 + Math.random() * 2.5}s`);
+                    star.style.setProperty("--delay", `${Math.random() * 2}s`);
+                    fxLayer.appendChild(star);
+                }
+            } else if (code === "clouds") {
+                ["c1", "c2", "c3"].forEach((cls) => {
+                    const el = document.createElement("div");
+                    el.className = `cloud ${cls}`;
+                    fxLayer.appendChild(el);
+                });
+            } else if (code === "drizzle" || code === "rain" || code === "thunder") {
+                if (code === "thunder") {
+                    const flash = document.createElement("div");
+                    flash.className = "lightning-flash";
+                    const bolt = document.createElement("div");
+                    bolt.className = "lightning-bolt";
+                    fxLayer.append(flash, bolt);
+                }
+                const count = code === "drizzle" ? 20 : 42;
+                for (let i = 0; i < count; i++) {
+                    const drop = document.createElement("span");
+                    drop.className = "rain-drop";
+                    drop.style.left = `${Math.random() * 100}%`;
+                    drop.style.setProperty("--dur", `${0.6 + Math.random() * 0.5}s`);
+                    drop.style.setProperty("--delay", `${Math.random() * 1.2}s`);
+                    fxLayer.appendChild(drop);
+                }
+            } else if (code === "snow") {
+                for (let i = 0; i < 28; i++) {
+                    const flake = document.createElement("span");
+                    flake.className = "snowflake";
+                    const sz = 4 + Math.random() * 5;
+                    flake.style.width = `${sz}px`;
+                    flake.style.height = `${sz}px`;
+                    flake.style.left = `${Math.random() * 100}%`;
+                    flake.style.setProperty("--dur", `${4 + Math.random() * 3}s`);
+                    flake.style.setProperty("--sway", `${2 + Math.random() * 1.5}s`);
+                    flake.style.setProperty("--delay", `${Math.random() * 3}s`);
+                    fxLayer.appendChild(flake);
+                }
+            } else if (code === "fog") {
+                ["f1", "f2", "f3"].forEach((cls) => {
+                    const fog = document.createElement("div");
+                    fog.className = `fog-layer ${cls}`;
+                    fxLayer.appendChild(fog);
+                });
+            }
+        }
+
+        function formatMetricDisplay(val, unit, digits = 1) {
+            if (typeof val !== "number" || Number.isNaN(val)) return "-";
+            return `${Number(val.toFixed(digits))}<span class="metric-unit">${unit}</span>`;
+        }
+
+        function enableHorizontalSwipe(container) {
+            if (!container || container.dataset.swipeBound === "true") return;
+            container.dataset.swipeBound = "true";
+            let isDown = false;
+            let startX = 0;
+            let startScrollLeft = 0;
+            container.addEventListener("mousedown", (e) => {
+                isDown = true;
+                startX = e.pageX - container.offsetLeft;
+                startScrollLeft = container.scrollLeft;
+            });
+            window.addEventListener("mouseup", () => { isDown = false; });
+            container.addEventListener("mousemove", (e) => {
+                if (!isDown) return;
+                e.preventDefault();
+                container.scrollLeft = startScrollLeft - (e.pageX - container.offsetLeft - startX) * 1.4;
+            });
+        }
+
+        async function fetchStormglass(forceRefresh = false, overrideCoords = null) {
+            const coords = overrideCoords || (forceRefresh ? activeCoords : await getCoordsWithFallback());
+            activeCoords = coords;
+            const cacheKey = `stormglass_${coords.lat.toFixed(3)}_${coords.lng.toFixed(3)}`;
+            let parsedData = !forceRefresh ? readCache(cacheKey, false) : null;
+
+            if (!parsedData) {
+                const now = Date.now();
+                const url = new URL(STORMGLASS_URL);
+                url.searchParams.set("lat", coords.lat);
+                url.searchParams.set("lng", coords.lng);
+                url.searchParams.set("params", REQUEST_PARAMS);
+                url.searchParams.set("start", new Date(now - 3600 * 1000).toISOString());
+                url.searchParams.set("end", new Date(now + 10 * 24 * 3600 * 1000).toISOString());
+
+                const response = await fetch(url.toString(), {
+                    method: "GET",
+                    headers: { Authorization: STORMGLASS_API_KEY }
+                });
+                const rawText = await response.text();
+                try {
+                    parsedData = JSON.parse(rawText);
+                } catch (_) {
+                    parsedData = rawText;
+                }
+
+                if (!response.ok) {
+                    const fallbackCache = readCache(cacheKey, true);
+                    if (fallbackCache && Array.isArray(fallbackCache.hours)) {
+                        parsedData = fallbackCache;
+                    } else {
+                        return { errorStatus: response.status, coords };
+                    }
+                } else {
+                    writeCache(cacheKey, parsedData);
+                }
+            }
+
+            if (!parsedData || !Array.isArray(parsedData.hours)) return null;
+            const now = Date.now();
+            const normalizedHours = parsedData.hours.map(normalizeHourItem);
+            const currentHour = normalizedHours.reduce((best, item) => {
+                const bestDiff = Math.abs(new Date(best.time).getTime() - now);
+                const curDiff = Math.abs(new Date(item.time).getTime() - now);
+                return curDiff < bestDiff ? item : best;
+            }, normalizedHours[0]) || {};
+
+            return {
+                coords,
+                current: {
+                    time: currentHour.time || "-",
+                    airTemperature: resolveMetricWithHourlyFallback(currentHour, normalizedHours, "airTemperature"),
+                    humidity: resolveMetricWithHourlyFallback(currentHour, normalizedHours, "humidity"),
+                    precipitation: resolveMetricWithHourlyFallback(currentHour, normalizedHours, "precipitation"),
+                    pressure: resolveMetricWithHourlyFallback(currentHour, normalizedHours, "pressure"),
+                    snow: resolveMetricWithHourlyFallback(currentHour, normalizedHours, "snow"),
+                    visibility: resolveMetricWithHourlyFallback(currentHour, normalizedHours, "visibility"),
+                    waveHeight: resolveMetricWithHourlyFallback(currentHour, normalizedHours, "waveHeight")
+                },
+                hourly: normalizedHours
+            };
+        }
+
+        function renderWeatherUI(result) {
+            if (!result) return;
+            const locBadge = document.getElementById("locBadge");
+            if (locBadge) locBadge.textContent = "WEATHER";
+
+            if (result.errorStatus) {
+                const cityTitle = document.getElementById("cityTitle");
+                const weatherLabel = document.getElementById("weatherLabel");
+                if (cityTitle && result.coords?.label) cityTitle.textContent = result.coords.label;
+                if (weatherLabel) {
+                    weatherLabel.textContent = result.errorStatus === 402
+                        ? "⚠️ Stormglass 일일 무료 호출 한도(402) 초과"
+                        : `⚠️ Stormglass 오류 (${result.errorStatus})`;
+                }
+                return;
+            }
+
+            const { coords, current, hourly = [] } = result;
+            const state = detectWeatherState(current);
+            renderWeatherFx(state.code);
+
+            const temps = hourly.map((h) => h.airTemperature).filter((t) => typeof t === "number" && !Number.isNaN(t));
+            const cityTitle = document.getElementById("cityTitle");
+            const weatherLabel = document.getElementById("weatherLabel");
+            const tempMain = document.getElementById("tempMain");
+            const tempMax = document.getElementById("tempMax");
+            const tempMin = document.getElementById("tempMin");
+            const subMeta = document.getElementById("subMeta");
+
+            if (cityTitle) cityTitle.textContent = coords?.label || (coords?.source === "fallback-incheon" ? "인천" : "내 위치");
+            if (weatherLabel) weatherLabel.textContent = `${state.icon} ${state.label}`;
+            if (tempMain) tempMain.textContent = typeof current.airTemperature === "number" ? `${Math.round(current.airTemperature)}°` : "--°";
+            if (tempMax) tempMax.textContent = temps.length ? Math.round(Math.max(...temps)) : "--";
+            if (tempMin) tempMin.textContent = temps.length ? Math.round(Math.min(...temps)) : "--";
+            if (subMeta) subMeta.textContent = `기준시각: ${formatReadableTime(current.time)}`;
+
+            const valHumidity = document.getElementById("valHumidity");
+            const valPrecip = document.getElementById("valPrecip");
+            const valPressure = document.getElementById("valPressure");
+            const valSnow = document.getElementById("valSnow");
+            const valVisibility = document.getElementById("valVisibility");
+            const valWave = document.getElementById("valWave");
+
+            if (valHumidity) valHumidity.innerHTML = formatMetricDisplay(current.humidity, "%", 0);
+            if (valPrecip) valPrecip.innerHTML = formatMetricDisplay(current.precipitation, "mm", 1);
+            if (valPressure) valPressure.innerHTML = formatMetricDisplay(current.pressure, "hPa", 0);
+            if (valSnow) valSnow.innerHTML = formatMetricDisplay(current.snow, "m", 2);
+            if (valVisibility) valVisibility.innerHTML = formatMetricDisplay(current.visibility, "km", 1);
+            if (valWave) valWave.innerHTML = formatMetricDisplay(current.waveHeight, "m", 1);
+
+            const hourlyScroll = document.getElementById("hourlyScroll");
+            if (hourlyScroll) {
+                hourlyScroll.innerHTML = "";
+                hourly.slice(0, 24).forEach((item) => {
+                    const dt = new Date(item.time);
+                    const hh = Number.isNaN(dt.getTime()) ? "--" : `${String(dt.getHours()).padStart(2, "0")}시`;
+                    const row = document.createElement("div");
+                    row.className = "hourly-item";
+                    row.innerHTML = `
+                        <span class="hourly-time">${hh}</span>
+                        <span class="hourly-icon">${state.icon}</span>
+                        <span class="hourly-temp">${typeof item.airTemperature === "number" ? `${Math.round(item.airTemperature)}°` : "-"}</span>
+                    `;
+                    hourlyScroll.appendChild(row);
+                });
+                enableHorizontalSwipe(hourlyScroll);
+            }
+
+            const dailyList = document.getElementById("dailyList");
+            if (dailyList) {
+                dailyList.innerHTML = "";
+                const dayMap = new Map();
+                hourly.forEach((item) => {
+                    const dt = new Date(item.time);
+                    if (Number.isNaN(dt.getTime())) return;
+                    const key = dt.toISOString().slice(0, 10);
+                    if (!dayMap.has(key)) dayMap.set(key, { dateObj: dt, temps: [] });
+                    if (typeof item.airTemperature === "number" && !Number.isNaN(item.airTemperature)) {
+                        dayMap.get(key).temps.push(item.airTemperature);
+                    }
+                });
+
+                const dayNames = ["일", "월", "화", "수", "목", "금", "토"];
+                const entries = Array.from(dayMap.values());
+                const baseDate = entries.length ? new Date(entries[entries.length - 1].dateObj) : new Date();
+                let extraOffset = 1;
+                while (entries.length < 10) {
+                    const nextDate = new Date(baseDate);
+                    nextDate.setDate(baseDate.getDate() + extraOffset++);
+                    entries.push({ dateObj: nextDate, temps: entries[entries.length - 1]?.temps || [] });
+                }
+
+                const allMin = temps.length ? Math.min(...temps) : 0;
+                const allMax = temps.length ? Math.max(...temps) : 10;
+                const span = Math.max(allMax - allMin, 1);
+
+                entries.slice(0, 10).forEach((entry) => {
+                    const dMin = entry.temps.length ? Math.round(Math.min(...entry.temps)) : "-";
+                    const dMax = entry.temps.length ? Math.round(Math.max(...entry.temps)) : "-";
+                    const leftPct = typeof dMin === "number" ? Math.max(0, Math.min(90, ((dMin - allMin) / span) * 100)) : 0;
+                    const widthPct = typeof dMin === "number" && typeof dMax === "number"
+                        ? Math.max(12, Math.min(100 - leftPct, ((dMax - dMin) / span) * 100))
+                        : 20;
+                    const row = document.createElement("div");
+                    row.className = "daily-row";
+                    row.innerHTML = `
+                        <span class="daily-day">${dayNames[entry.dateObj.getDay()]}</span>
+                        <span class="daily-icon">${state.icon}</span>
+                        <span class="daily-min">${dMin === "-" ? "-" : `${dMin}°`}</span>
+                        <div class="temp-bar-track">
+                            <div class="temp-bar-fill" style="left: ${leftPct}%; width: ${widthPct}%;"></div>
+                        </div>
+                        <span class="daily-max">${dMax === "-" ? "-" : `${dMax}°`}</span>
+                    `;
+                    dailyList.appendChild(row);
+                });
+            }
+        }
+
+        window.addEventListener("DOMContentLoaded", () => {
+            const refreshBtn = document.getElementById("refreshBtn");
+            const searchForm = document.getElementById("citySearchForm");
+            const searchInput = document.getElementById("citySearchInput");
+            const weatherLabel = document.getElementById("weatherLabel");
+
+            if (refreshBtn) {
+                refreshBtn.addEventListener("click", async () => {
+                    renderWeatherUI(await fetchStormglass(true, activeCoords));
+                });
+            }
+
+            if (searchForm && searchInput) {
+                searchForm.addEventListener("submit", async (e) => {
+                    e.preventDefault();
+                    const q = searchInput.value.trim();
+                    if (!q) return;
+                    if (weatherLabel) weatherLabel.textContent = `"${q}" 검색 중...`;
+                    try {
+                        const found = await resolveCityCoordsBySearch(q);
+                        if (!found) {
+                            if (weatherLabel) weatherLabel.textContent = `"${q}" 지역을 찾을 수 없습니다`;
+                            return;
+                        }
+                        renderWeatherUI(await fetchStormglass(false, found));
+                    } catch (_) {
+                        if (weatherLabel) weatherLabel.textContent = "지역 검색 중 오류가 발생했습니다";
+                    }
+                });
+            }
+
+            fetchStormglass(false).then(renderWeatherUI);
+        });
+    </script>
+</body>
+</html>

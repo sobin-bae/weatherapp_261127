@@ -1,0 +1,743 @@
+/* =========================================================
+1. 기본 초기화 및 모바일 500px 컨테이너 레이아웃
+========================================================= */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: #e6ecf3;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
+}
+
+/* 테마별 폰트 분기 */
+.app-container[data-theme="vivid"] {
+  font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
+}
+.app-container[data-theme="minimal"] {
+  font-family: "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;
+  letter-spacing: -0.3px;
+}
+.app-container[data-theme="editorial"] {
+  font-family: "Georgia", "Noto Serif KR", serif;
+}
+
+.app-container {
+  position: relative;
+  width: 100%;
+  max-width: 500px;
+  min-height: 100vh;
+  color: #ffffff;
+  padding: 20px 18px 36px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  transition: background 0.9s ease, color 0.4s ease;
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.16);
+}
+
+@media (min-width: 501px) {
+  .app-container {
+    min-height: 840px;
+    max-height: 920px;
+    border-radius: 34px;
+    margin: 16px 0;
+  }
+}
+
+/* 전경 콘텐츠 레이어 (배경 효과 위에 배치) */
+.ui-content {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* =========================================================
+2. 날씨 상태별 배경 그라데이션 (총 9종)
+========================================================= */
+/* 1) 맑음 (낮) */
+.app-container[data-weather="clear"] {
+  background: linear-gradient(165deg, #1d8fe1 0%, #56ccf2 55%, #89e2ff 100%);
+}
+
+/* 2) 맑은 밤 (별빛 & 달빛) */
+.app-container[data-weather="night"] {
+  background: linear-gradient(170deg, #090d16 0%, #14213d 55%, #23395d 100%);
+}
+
+/* 3) 구름 많음 / 흐림 */
+.app-container[data-weather="clouds"] {
+  background: linear-gradient(165deg, #5c768d 0%, #8fa5b8 55%, #b8c7d4 100%);
+}
+
+/* 4) 이슬비 / 여우비 */
+.app-container[data-weather="drizzle"] {
+  background: linear-gradient(165deg, #4b6cb7 0%, #7597b8 60%, #9fb8c9 100%);
+}
+
+/* 5) 비 */
+.app-container[data-weather="rain"] {
+  background: linear-gradient(170deg, #232f3e 0%, #3b4f66 55%, #566e88 100%);
+}
+
+/* 6) 천둥번개 */
+.app-container[data-weather="thunder"] {
+  background: linear-gradient(170deg, #141722 0%, #272c3f 55%, #3d415c 100%);
+}
+
+/* 7) 눈 */
+.app-container[data-weather="snow"] {
+  background: linear-gradient(165deg, #6e8ca8 0%, #9bb5cc 55%, #cbe0f0 100%);
+}
+
+/* 8) 안개 / 미세먼지 / 연무 */
+.app-container[data-weather="fog"] {
+  background: linear-gradient(165deg, #7d858c 0%, #a5adb3 55%, #cfd4d8 100%);
+}
+
+/* 9) 강풍 / 태풍 */
+.app-container[data-weather="wind"] {
+  background: linear-gradient(165deg, #2b5876 0%, #4e7988 55%, #7ea0a8 100%);
+}
+
+/* 미니멀/에디토리얼 테마 오버라이드 (배경 톤 보정) */
+.app-container[data-theme="minimal"] .glass-card {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 16px;
+}
+
+.app-container[data-theme="editorial"] .glass-card {
+  background: rgba(15, 23, 42, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+}
+
+/* =========================================================
+3. 생생한 날씨 배경 애니메이션 레이어 (.weather-fx-layer)
+========================================================= */
+.weather-fx-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* --- [A] 맑음: 태양 광채 & 회전 빛줄기 --- */
+.sun-glow {
+  position: absolute;
+  top: -70px;
+  right: -60px;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 250, 210, 0.92) 0%,
+    rgba(255, 224, 130, 0.45) 40%,
+    rgba(255, 224, 130, 0) 72%
+  );
+  animation: sunPulse 4.5s ease-in-out infinite;
+}
+
+.sun-rays {
+  position: absolute;
+  top: -130px;
+  right: -120px;
+  width: 400px;
+  height: 400px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 255, 255, 0.14) 0deg 10deg,
+    transparent 10deg 25deg
+  );
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 1) 20%, transparent 70%);
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 1) 20%, transparent 70%);
+  animation: sunSpin 36s linear infinite;
+}
+
+@keyframes sunPulse {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes sunSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* --- [B] 맑은 밤: 초승달/보름달 광채 & 반짝이는 별 --- */
+.moon-glow {
+  position: absolute;
+  top: 48px;
+  right: 36px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fffdf2 0%, #f4e8b8 65%, #d9c88a 100%);
+  box-shadow: 0 0 40px 12px rgba(255, 248, 210, 0.35),
+              0 0 90px 28px rgba(173, 200, 255, 0.2);
+}
+
+.star {
+  position: absolute;
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.85);
+  animation: starTwinkle var(--dur, 3s) ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes starTwinkle {
+  0%, 100% { opacity: 0.2; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+
+/* --- [C] 구름: 입체적인 구름 레이어 흘러가기 --- */
+.cloud {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.32);
+  border-radius: 999px;
+  filter: blur(2px);
+  animation: cloudDrift linear infinite;
+}
+
+.cloud::before,
+.cloud::after {
+  content: "";
+  position: absolute;
+  background: inherit;
+  border-radius: 50%;
+}
+
+.cloud.c1 {
+  top: 70px;
+  width: 170px;
+  height: 52px;
+  animation-duration: 28s;
+}
+.cloud.c1::before { width: 78px; height: 78px; top: -36px; left: 26px; }
+.cloud.c1::after { width: 58px; height: 58px; top: -24px; right: 24px; }
+
+.cloud.c2 {
+  top: 155px;
+  width: 220px;
+  height: 62px;
+  opacity: 0.75;
+  animation-duration: 38s;
+  animation-delay: -12s;
+}
+.cloud.c2::before { width: 95px; height: 95px; top: -44px; left: 36px; }
+.cloud.c2::after { width: 72px; height: 72px; top: -30px; right: 32px; }
+
+.cloud.c3 {
+  top: 250px;
+  width: 140px;
+  height: 44px;
+  opacity: 0.55;
+  animation-duration: 24s;
+  animation-delay: -6s;
+}
+.cloud.c3::before { width: 62px; height: 62px; top: -28px; left: 20px; }
+
+@keyframes cloudDrift {
+  0% { transform: translateX(-240px); }
+  100% { transform: translateX(540px); }
+}
+
+/* --- [D] 비 & 이슬비: 낙하하는 빗줄기 --- */
+.rain-drop {
+  position: absolute;
+  top: -30px;
+  width: 1.8px;
+  height: 22px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.72));
+  border-radius: 2px;
+  animation: rainFall var(--dur, 0.75s) linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+/* 이슬비 전용 (가늘고 느리게 내림) */
+.app-container[data-weather="drizzle"] .rain-drop {
+  width: 1.2px;
+  height: 12px;
+  opacity: 0.55;
+  animation-duration: var(--dur, 1.4s);
+}
+
+@keyframes rainFall {
+  0% { transform: translate3d(0, -30px, 0) rotate(10deg); opacity: 0; }
+  15% { opacity: 0.85; }
+  100% { transform: translate3d(-45px, 920px, 0) rotate(10deg); opacity: 0.2; }
+}
+
+/* --- [E] 천둥번개: 화면 섬광 플래시 & 번개 볼트 --- */
+.lightning-flash {
+  position: absolute;
+  inset: 0;
+  background: rgba(235, 244, 255, 0.65);
+  opacity: 0;
+  animation: thunderFlash 6s infinite;
+}
+
+.lightning-bolt {
+  position: absolute;
+  top: 45px;
+  left: 58%;
+  width: 54px;
+  height: 140px;
+  background: linear-gradient(to bottom, #ffffff, #bde0fe);
+  clip-path: polygon(45% 0%, 100% 0%, 62% 44%, 92% 44%, 22% 100%, 44% 55%, 14% 55%);
+  filter: drop-shadow(0 0 14px rgba(190, 225, 255, 0.95));
+  opacity: 0;
+  animation: thunderBolt 6s infinite;
+}
+
+@keyframes thunderFlash {
+  0%, 86%, 100% { opacity: 0; }
+  87% { opacity: 0.75; }
+  88.5% { opacity: 0.1; }
+  90% { opacity: 0.85; }
+  93% { opacity: 0; }
+}
+
+@keyframes thunderBolt {
+  0%, 86.5%, 100% { opacity: 0; transform: scale(0.95); }
+  87.5%, 90% { opacity: 1; transform: scale(1); }
+  92% { opacity: 0; }
+}
+
+/* --- [F] 눈: 좌우로 흔들리며 내리는 눈송이 --- */
+.snowflake {
+  position: absolute;
+  top: -16px;
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.85);
+  animation: snowFall var(--dur, 5s) linear infinite,
+             snowSway var(--sway, 2.8s) ease-in-out infinite alternate;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes snowFall {
+  0% { top: -16px; opacity: 0; }
+  12% { opacity: 0.95; }
+  90% { opacity: 0.85; }
+  100% { top: 920px; opacity: 0; }
+}
+
+@keyframes snowSway {
+  0% { transform: translateX(-18px); }
+  100% { transform: translateX(18px); }
+}
+
+/* --- [G] 안개 / 미세먼지 / 연무: 다층 안개 띠 교차 이동 --- */
+.fog-layer {
+  position: absolute;
+  left: -30%;
+  width: 160%;
+  height: 220px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(255, 255, 255, 0.12) 55%,
+    transparent 80%
+  );
+  filter: blur(18px);
+}
+
+.fog-layer.f1 {
+  top: 80px;
+  animation: fogMoveLeft 14s ease-in-out infinite alternate;
+}
+
+.fog-layer.f2 {
+  top: 230px;
+  height: 260px;
+  opacity: 0.8;
+  animation: fogMoveRight 18s ease-in-out infinite alternate;
+}
+
+.fog-layer.f3 {
+  bottom: 90px;
+  opacity: 0.65;
+  animation: fogMoveLeft 16s ease-in-out infinite alternate;
+}
+
+@keyframes fogMoveLeft {
+  0% { transform: translateX(-40px); }
+  100% { transform: translateX(55px); }
+}
+
+@keyframes fogMoveRight {
+  0% { transform: translateX(55px); }
+  100% { transform: translateX(-45px); }
+}
+
+/* --- [H] 강풍 / 태풍: 가로로 스치는 바람 결 --- */
+.wind-streak {
+  position: absolute;
+  left: -180px;
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0),
+    rgba(255, 255, 255, 0.65),
+    rgba(255, 255, 255, 0)
+  );
+  border-radius: 999px;
+  animation: windBlow var(--dur, 1.8s) cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes windBlow {
+  0% { transform: translateX(-180px) scaleX(0.7); opacity: 0; }
+  30% { opacity: 0.85; }
+  100% { transform: translateX(680px) scaleX(1.3); opacity: 0; }
+}
+
+/* =========================================================
+4. 상단 컨트롤 바 (테마 선택 & 검색창 & GPS)
+========================================================= */
+.top-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-pills {
+  display: flex;
+  gap: 6px;
+}
+
+.pill-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: all 0.2s ease;
+}
+
+.pill-btn.active {
+  background: #ffffff;
+  color: #1e293b;
+  border-color: #ffffff;
+}
+
+.search-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.search-bar input {
+  flex: 1;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 14px;
+  outline: none;
+  backdrop-filter: blur(10px);
+}
+
+.search-bar input::placeholder {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.icon-btn {
+  padding: 0 14px;
+  border-radius: 14px;
+  border: none;
+  background: rgba(255, 255, 255, 0.9);
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease;
+}
+
+.icon-btn:active {
+  transform: scale(0.96);
+}
+
+/* =========================================================
+5. 즐겨찾기 도시 가로 스크롤 탭
+========================================================= */
+.favorite-cities {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.favorite-cities::-webkit-scrollbar {
+  display: none;
+}
+
+.city-tab {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.city-tab.active {
+  background: rgba(255, 255, 255, 0.95);
+  color: #0f172a;
+}
+
+/* =========================================================
+6. 메인 현재 날씨 요약 영역
+========================================================= */
+.current-hero {
+  text-align: center;
+  padding: 14px 0 8px;
+}
+
+.city-title {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+
+.weather-status-text {
+  font-size: 15px;
+  opacity: 0.92;
+  margin-top: 4px;
+}
+
+.hero-temp {
+  font-size: 76px;
+  font-weight: 800;
+  line-height: 1.05;
+  margin: 10px 0;
+  letter-spacing: -3px;
+  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+
+.temp-range-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* =========================================================
+7. 공통 반투명 카드 & 습도/풍량 2열 그리드
+========================================================= */
+.glass-card {
+  background: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 22px;
+  padding: 16px 18px;
+}
+
+.card-header {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  opacity: 0.85;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.metric-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.metric-label {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.metric-value {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.metric-unit {
+  font-size: 14px;
+  font-weight: 500;
+  margin-left: 2px;
+}
+
+/* =========================================================
+8. 시간대별 날씨 가로 스크롤
+========================================================= */
+.hourly-list {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+  touch-action: pan-x;
+  cursor: grab;
+  user-select: none;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.hourly-list:active {
+  cursor: grabbing;
+}
+
+.hourly-list::-webkit-scrollbar {
+  display: none;
+}
+
+.hourly-item {
+  flex-shrink: 0;
+  min-width: 58px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.hourly-time {
+  font-size: 12px;
+  opacity: 0.88;
+}
+
+.hourly-icon {
+  font-size: 20px;
+}
+
+.hourly-temp {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* =========================================================
+9. 10일간의 일기예보 (온도 범위 게이지 바 포함)
+========================================================= */
+.daily-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.daily-row {
+  display: grid;
+  grid-template-columns: 52px 32px 34px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.daily-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.daily-day {
+  font-weight: 600;
+}
+
+.daily-icon {
+  text-align: center;
+  font-size: 18px;
+}
+
+.daily-min {
+  text-align: right;
+  opacity: 0.78;
+  font-weight: 500;
+}
+
+.daily-max {
+  text-align: left;
+  font-weight: 700;
+}
+
+/* 온도 범위 막대 트랙 */
+.temp-bar-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.temp-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7dd3fc 0%, #fde047 65%, #fb923c 100%);
+}
+
+/* =========================================================
+10. 추가 UI 요소 (위치 배지 & 기준시각)
+========================================================= */
+.loc-pill {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sub-time-text {
+  margin-top: 8px;
+  font-size: 12px;
+  opacity: 0.82;
+}
